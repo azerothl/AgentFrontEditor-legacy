@@ -1,0 +1,49 @@
+{
+  "name": "fronteditor",
+  "version": "0.1.0",
+  "hash": "c393a21269f77f2093292785371086b1784c1dea96cc0240077f5adac397aa48",
+  "permissions": {
+    "required_caps": []
+  },
+  "tools": [
+    {
+      "name": "fronteditor.prepare",
+      "description": "Préparer un brouillon FrontEditor à relire. Le chargement de la table sans argument renvoie une liste vide.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string",
+            "title": "Modification",
+            "description": "Une ligne, 320 octets UTF-8 maximum",
+            "minLength": 1,
+            "maxLength": 320
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "ui": {
+    "entry": "ui/index.json",
+    "mode": "declarative_ui",
+    "contract": 1
+  },
+  "min_os_api": 1
+}

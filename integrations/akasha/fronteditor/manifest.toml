@@ -1,0 +1,12 @@
+id = "fronteditor"
+name = "FrontEditor"
+version = "0.1.0"
+kind = "tool"
+wasm_path = "plugin.wasm"
+permissions = []
+description = "Prépare le lien local d’un brouillon à relire dans FrontEditor. Ne lance ni projet, ni agent."
+
+[[routing_rules]]
+keywords = ["fronteditor"]
+preferred_tools = ["plugin.call"]
+instruction = "Uniquement sur demande de brouillon FrontEditor : TOOL: plugin.call fronteditor <texte seul, sans secret, une ligne, au plus 320 octets UTF-8>. Restituer l’URL complète sans la modifier. L’utilisateur doit démarrer FrontEditor et ouvrir le lien ; aucun changement n’a été appliqué."

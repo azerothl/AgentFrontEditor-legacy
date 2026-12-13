@@ -1,0 +1,19 @@
+[package]
+name = "real-fronteditor-proof"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+akasha-plugin-api = { path = "@AKASHA@/crates/akasha-plugin-api" }
+akasha-plugin-host = { path = "@AKASHA@/crates/akasha-plugin-host" }
+aos-proto = { path = "@OS@/crates/aos-proto" }
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+serde_yaml = "0.9"
+thiserror = "2"
+wasmtime = "48"
+sha2 = "0.10"
+reqwest = {version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json"]}
+ed25519-dalek = "2"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+tempfile = "3"
+url = "2"

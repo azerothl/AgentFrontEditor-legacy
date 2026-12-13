@@ -1,0 +1,14 @@
+{
+  "type": "declarative_ui",
+  "title": "FrontEditor",
+  "root": {
+    "kind": "column",
+    "children": [
+      { "kind": "heading", "text": "Préparer une modification" },
+      { "kind": "text", "text": "Une ligne, 320 octets au maximum. Le lien contient votre texte : n’y mettez pas de secret." },
+      { "kind": "form", "tool": "fronteditor.prepare", "label": "Préparer le lien" },
+      { "kind": "text", "text": "Démarrez FrontEditor sur votre ordinateur (npm start), puis ouvrez le dernier lien obtenu dans votre navigateur. Choisissez le projet et la cible avant d’insérer le brouillon." },
+      { "kind": "table", "bind": "fronteditor.prepare", "source": "rows", "columns": ["url"] }
+    ]
+  }
+}

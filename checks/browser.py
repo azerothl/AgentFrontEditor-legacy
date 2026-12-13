@@ -1,0 +1,240 @@
+"""Optional Chromium end-to-end checks; no changes or calls to real providers."""
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import tempfile
+
+from playwright.sync_api import sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[1]
+MESSAGE = 'Agrandis le bouton « Équipe » & <b>conserve le texte</b>.'
+
+
+@contextlib.contextmanager
+def editor(root, port=0):
+    with tempfile.TemporaryDirectory() as settings:
+        env = dict(os.environ, PORT=str(port), FRONTEDITOR_SETTINGS_DIR=settings)
+        server = subprocess.Popen(['node', 'server.mjs'], cwd=root, env=env,
+                                  stdout=subprocess.PIPE, text=True)
+        try:
+            url = server.stdout.readline().strip().split(' ')[-1]
+            assert url.startswith('http://127.0.0.1:'), 'Cannot start local server'
+            yield url + '/'
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+
+
+def link(message=MESSAGE):
+    # Use the packaged guest, not a second implementation of the protocol.
+    return subprocess.check_output(['node', '-e', '''
+const binary = require('node:fs').readFileSync('integrations/akasha/fronteditor/plugin.wasm');
+const guest = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports;
+const request = Buffer.from(JSON.stringify({tool:'plugin.call', plugin_id:'fronteditor', action:null, args:[process.argv[1]]}));
+const offset = guest.buffer_ptr();
+new Uint8Array(guest.memory.buffer, offset, request.length).set(request);
+const len = guest.run(request.length);
+console.log(JSON.parse(Buffer.from(guest.memory.buffer, offset, len).toString()).url);
+''', message], cwd=ROOT, text=True).strip()
+
+
+def measure(browser, url):
+    page = browser.new_page()
+    page.goto(url)
+    page.locator('.tree-row[aria-current="true"]').first.wait_for()
+    result = page.evaluate('''() => {
+      // Isolate synchronous selection work from server, iframe and network.
+      const resolve = window.fetch;
+      window.fetch = (url, ...rest) => url === '/api/resolve'
+        ? Promise.resolve(new Response('{"source":null}')) : resolve(url, ...rest);
+      const tree = document.querySelector('#tree');
+      const watch = new MutationObserver(() => {});
+      watch.observe(tree, { childList: true });
+      const size = tree.childElementCount;
+      const runs = [];
+      for (let i = 0; i < 6; i++) {
+        const start = performance.now();
+        for (let j = 0; j < 50; j++) tree.children[j % size].click();
+        const ms = performance.now() - start;
+        const added = watch.takeRecords().reduce((n, m) => n + m.addedNodes.length, 0);
+        if (i) runs.push({ ms, added });
+      }
+      return { size, runs };
+    }''')
+    page.close()
+    result['median_ms'] = statistics.median(r['ms'] for r in result['runs'])
+    return result
+
+
+def verify(browser, url, screenshots):
+    page = browser.new_page(viewport={'width': 1400, 'height': 850})
+    page.set_default_timeout(6500)
+    errors, writes = [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    # An external link must not restore a saved launch, even if malformed.
+    page.add_init_script('''if (location.hash.startsWith('#fronteditor')) {
+      localStorage.setItem('fronteditor:recent-projects', JSON.stringify([{
+        kind:'web', name:'Saved', directory:'.', url:'http://127.0.0.1:1/',
+        launchId:'00000000-0000-0000-0000-000000000000'
+      }]));
+    }''')
+
+    def guard(route):
+        path = route.request.url.split('/api/')[-1]
+        if route.request.method != 'GET' and path != 'resolve':
+            writes.append(path)
+            return route.fulfill(status=403, json={'error': 'Interdit en test'})
+        route.continue_()
+
+    page.route('**/api/**', guard)
+    incoming = link()
+    assert incoming.startswith(url + '#fronteditor=v1.')
+    page.goto(incoming)
+    page.locator('.tree-row[aria-current="true"]').first.wait_for()
+    assert page.url == url
+    request = page.locator('#request')
+    assert request.input_value() == ''
+    assert page.locator('#incoming-text').text_content() == MESSAGE
+    assert page.locator('#incoming-text b').count() == 0
+    assert not writes
+    search = page.locator('#tree-search')
+    search.fill('equipe')
+    page.locator('.tree-row:visible').first.wait_for()
+    search.fill('#nav-team')
+    assert page.locator('.tree-row:visible').count() == 1
+    search.press('Enter')
+    page.locator('.tree-row[data-selector="#nav-team"][aria-current="true"]').wait_for()
+    search.fill('unknown element')
+    assert page.locator('.tree-row:visible').count() == 0
+    search.press('Escape')
+    assert page.locator('.tree-row:visible').count() > 1
+    request.fill('Préserver mon texte.')
+    page.locator('#insert-draft').click()
+    expected = 'Préserver mon texte.\n' + MESSAGE
+    assert request.input_value() == expected
+    assert page.locator('#incoming').is_hidden()
+    assert not writes
+    page.evaluate("localStorage.removeItem('fronteditor:recent-projects')")
+    page.reload()
+    page.locator('.tree-row[aria-current="true"]').first.wait_for()
+    assert request.input_value() == expected
+    page.goto(url + '#fronteditor=v1.invalid!')
+    page.locator('#toast').wait_for()
+    assert page.locator('#incoming').is_hidden()
+    assert request.input_value() == expected
+    page.goto(incoming)
+    page.locator('#incoming').wait_for()
+    request.fill('x' * 4000)
+    page.locator('#insert-draft').click()
+    assert request.input_value() == 'x' * 4000 and page.locator('#incoming').is_visible()
+    page.locator('#dismiss-draft').click()
+    assert page.locator('#incoming').is_hidden()
+    request.fill('Garder')
+    page.locator('#suggestions button').first.click()
+    assert request.input_value().startswith('Garder\n')
+    assert not writes, writes
+    assert not errors, errors
+    page.close()
+
+    bad = browser.new_page()
+    bad.route('**/api/**', guard)
+    bad.add_init_script('''localStorage.setItem('fronteditor:recent-projects', JSON.stringify([{
+      kind:'web', name:'Saved', directory:'.', url:'http://127.0.0.1:1/',
+      launchId:'00000000-0000-0000-0000-000000000000'
+    }]))''')
+    bad.goto(url + '#fronteditor=v1.invalid!')
+    bad.locator('#toast').wait_for()
+    bad.locator('.tree-row[aria-current="true"]').first.wait_for()
+    assert bad.url == url and not writes
+    bad.close()
+
+    prompt = 'Augmente le contraste du bouton « Nouveau projet » sans changer sa taille.'
+    mobile = browser.new_page(viewport={'width': 1400, 'height': 850})
+    mobile.route('**/api/**', guard)
+    mobile.goto(link(prompt))
+    mobile.locator('.selection-card button').first.wait_for(timeout=6500)
+    mobile.locator('.selection-source:not([disabled])').first.wait_for()
+    if screenshots:
+        mobile.screenshot(path=screenshots / 'fronteditor.png')
+    mobile.set_viewport_size({'width': 390, 'height': 844})
+    assert mobile.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    if screenshots:
+        mobile.screenshot(full_page=True, path=screenshots / 'compact.png')
+    mobile.locator('#insert-draft').click()
+    assert mobile.locator('#request').input_value() == prompt
+    assert not writes, writes
+    mobile.close()
+    print('PASS: plugin → review as text → explicit insert; filter, drafts, mobile; zero project launches or agent calls.')
+
+
+def verify_history(browser, url):
+    # Simulate provider replies only in this test. Never dispatch a real request.
+    page = browser.new_page()
+    page.set_default_timeout(6500)
+    calls = []
+
+    def fixture(route):
+        path = route.request.url.split('/api/')[-1]
+        if path == 'config':
+            response = route.fetch()
+            route.fulfill(response=response, json={**response.json(), 'agentAvailable': True})
+        elif path == 'agent':
+            calls.append(route.request.post_data_json['message'])
+            if len(calls) == 1:
+                route.fulfill(status=503, json={'error': 'Indisponible'})
+            else:
+                route.fulfill(json={'reply': 'Réponse de test'})
+        elif path == 'resolve':
+            route.continue_()
+        else:
+            route.abort()
+
+    page.route('**/api/**', fixture)
+    page.goto(url)
+    request = page.locator('#request')
+    request.fill('Exemple')
+    page.locator('#send').click()
+    page.locator('.message.error').wait_for()
+    assert request.input_value() == 'Exemple'
+    request.fill('Garder')
+    page.locator('#history-tab').click()
+    page.locator('.history-entry summary').first.click()
+    page.get_by_role('button', name='Réutiliser').click()
+    assert request.input_value() == 'Garder\nExemple' and calls == ['Exemple']
+    page.locator('#send').click()
+    page.locator('.message.assistant').wait_for()
+    page.reload()
+    page.locator('.tree-row[aria-current="true"]').first.wait_for()
+    assert request.input_value() == '' and calls == ['Exemple', 'Garder\nExemple']
+    page.close()
+    print('PASS: history reuse, restore on simulated error and clear after simulated success.')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--baseline', type=Path)
+    parser.add_argument('--screenshots', type=Path)
+    args = parser.parse_args()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'))
+        try:
+            if args.baseline:
+                with editor(args.baseline) as url:
+                    print('before:', json.dumps(measure(browser, url)))
+            with editor(ROOT, 4173) as url:
+                current = measure(browser, url)
+                print('after:', json.dumps(current))
+                assert all(r['added'] == 0 for r in current['runs'])
+                verify(browser, url, args.screenshots)
+                verify_history(browser, url)
+        finally:
+            browser.close()
+
+
+if __name__ == '__main__':
+    main()

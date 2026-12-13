@@ -6,3 +6,4 @@ node_modules/
 .fronteditor/
 /settings.json
 .fronteditor-*.tmp
+/integrations/guest/target/

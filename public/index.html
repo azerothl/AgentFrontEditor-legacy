@@ -42,7 +42,12 @@
         <button class="icon-button tree-toggle" type="button" id="toggle-tree" title="Replier la structure" aria-label="Replier la structure" aria-expanded="true"><span data-icon="layers"></span></button>
       </div>
       <div class="tree-container" id="tree-container">
+        <label class="tree-search" for="tree-search">
+          <span data-icon="search"></span>
+          <input type="search" id="tree-search" placeholder="Filtrer les éléments" autocomplete="off" maxlength="160" aria-label="Filtrer par nom, balise ou sélecteur" aria-controls="tree" title="Entrée : sélectionner le premier résultat. Échap : effacer.">
+        </label>
         <div class="tree-root"><span data-icon="chevron-down"></span><span data-icon="layout"></span><span id="tree-page">Page</span></div>
+        <p id="tree-results" class="tree-results" role="status" hidden></p>
         <div id="tree" class="tree" aria-label="Éléments de l’aperçu">
           <p class="tree-empty">Chargement de la page…</p>
         </div>
@@ -102,6 +107,12 @@
           </div>
         </div>
         <div class="composer-area">
+          <section class="incoming" id="incoming" aria-labelledby="incoming-title" hidden>
+            <h2 id="incoming-title">Brouillon externe à vérifier</h2>
+            <p id="incoming-text" dir="auto" tabindex="0"></p>
+            <button type="button" class="button button-outline" id="insert-draft">Insérer sans envoyer</button>
+            <button type="button" class="button button-quiet" id="dismiss-draft">Ignorer</button>
+          </section>
           <div class="suggestions" id="suggestions" aria-label="Suggestions de modification"></div>
           <form id="request-form" class="composer">
             <label class="sr-only" for="request">Modification à demander à l’agent</label>
