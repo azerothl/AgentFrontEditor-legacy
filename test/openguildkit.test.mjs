@@ -23,7 +23,11 @@ async function fixture(t, enabled) {
     await writeFile(executable, `#!${process.execPath}
 const fs = require('node:fs');
 fs.writeFileSync(${JSON.stringify(recorded)}, JSON.stringify(process.argv.slice(2)));
-console.log('task-0123456789ab');
+const id = process.argv.find((arg) => arg.startsWith('--id=')).slice(5);
+const tasks = require('node:path').join(process.argv[3], '.openguildkit', 'tasks');
+fs.mkdirSync(tasks, {recursive:true});
+fs.writeFileSync(require('node:path').join(tasks, id + '.json'), '{}', {flag:'wx'});
+console.log(id);
 `, { mode: 0o700 });
   }
   const child = spawn(process.execPath, [fileURLToPath(serverFile)], {
@@ -61,6 +65,7 @@ console.log('task-0123456789ab');
 }
 
 const input = {
+  attempt: 'a'.repeat(32),
   objective: '--goal visible & nothing else',
   criteria: ['Visible à 390 px', '--file=/outside'],
   selection: { kind: 'element', selector: '#submit', html: '<secret>' },
@@ -92,12 +97,27 @@ test('Local draft uses the exact scoped task new argv and ignores code and clien
     assert.equal((await draft({ ...input, selection: { kind: 'element', selector: '#a\n#b' } })).status, 400);
     assert.equal((await draft({ ...input, criteria: [] })).status, 400);
     await assert.rejects(readFile(recorded), { code: 'ENOENT' });
-    assert.deepEqual(await draft(input), { status: 201, id: 'task-0123456789ab' });
+    assert.equal((await draft({...input, attempt:'../draft'})).status,400);
+    const first = await draft(input);
+    assert.equal(first.status, 201);
+    assert.match(first.id, /^fronteditor-[0-9a-f]{24}$/);
+    assert.deepEqual(await draft(input), first);
     assert.deepEqual(JSON.parse(await readFile(recorded, 'utf8')), [
-      '--project', project, 'task', 'new', '--rationale=FrontEditor : Sélecteur #submit ; fichier proposé : index.html:1',
+      '--project', project, 'task', 'new', `--id=${first.id}`, '--rationale=FrontEditor : Sélecteur #submit ; fichier proposé : index.html:1',
       '--scope=index.html', '--criterion=Visible à 390 px', '--criterion=--file=/outside', '--', '--goal visible & nothing else',
     ]);
     assert.equal(await readFile(path.join(project, 'index.html'), 'utf8'), '<button id="submit">Bouton</button>');
+    const deep = ['html', 'body', ...Array(9).fill('div:nth-of-type(1)'), 'button'].join(' > ');
+    assert.ok(deep.length > 180);
+    assert.equal((await draft({ ...input, selection: { kind: 'element-without-selector', selector: deep } })).status, 400);
+    assert.equal((await draft({ ...input, selection: { kind: 'element-without-selector' } })).status, 201);
+    const boundedArgs = JSON.parse(await readFile(recorded, 'utf8'));
+    assert.ok(boundedArgs.includes('--rationale=FrontEditor : Élément sélectionné (sélecteur trop long) ; fichier proposé : index.html:1'));
+    assert.ok(boundedArgs.includes('--scope=index.html'));
+    assert.equal(boundedArgs.some((arg) => arg.includes('nth-of-type')), false);
+    const independent = await draft({...input, attempt:'b'.repeat(32)});
+    assert.equal(independent.status,201);
+    assert.notEqual(independent.id,first.id);
     await mkdir(path.join(project, '[slug]'));
     await writeFile(path.join(project, '[slug]', 'view.tsx'), '');
     assert.equal((await draft({ ...input, source: { path: '[slug]/view.tsx' } })).status, 201);

@@ -749,12 +749,18 @@ function openOgkDraft() {
   const button = byId('open-ogk-draft');
   if (button.hidden || button.disabled) return;
   const { selection, source } = state;
+  const draftSelection = selection.type === 'region' ? { kind: 'region' }
+    : (selection.selector?.length ?? 0) > 180 ? { kind: 'element-without-selector' }
+      : { kind: 'element', selector: selection.selector };
   ogkDraft = {
     project: state.project.id,
-    selection: selection.type === 'region' ? { kind: 'region' } : { kind: 'element', selector: selection.selector },
+    attempt: crypto.randomUUID().replaceAll('-', ''),
+    selection: draftSelection,
     source: source && { path: source.path, line: source.line },
   };
-  const target = ogkDraft.selection.kind === 'region' ? 'Zone de l’aperçu web' : ogkDraft.selection.selector;
+  const target = draftSelection.kind === 'region' ? 'Zone de l’aperçu web'
+    : draftSelection.kind === 'element-without-selector' ? 'Élément sélectionné : sélecteur trop long, non transmis'
+      : draftSelection.selector;
   const file = source ? `Fichier proposé : ${source.path}:${source.line}` : 'Aucun fichier proposé';
   byId('ogk-draft-context').textContent = `${state.project.name} · ${target} · ${file}`;
   byId('ogk-draft-form').reset();
@@ -767,7 +773,7 @@ function openOgkDraft() {
 async function submitOgkDraft(event) {
   event.preventDefault();
   if (state.busy || !ogkDraft) return;
-  const { project, selection, source } = ogkDraft;
+  const { project, attempt, selection, source } = ogkDraft;
   if (state.project?.id !== project) {
     reportField('ogk-draft-error', 'Le projet actif a changé. Fermez puis rouvrez le brouillon.');
     return;
@@ -781,11 +787,14 @@ async function submitOgkDraft(event) {
   reportField('ogk-draft-error', '');
   updateComposer();
   try {
-    const { id } = await api('openguildkit/drafts', { objective, criteria, requester, selection, source });
+    const { id } = await api('openguildkit/drafts', { attempt, objective, criteria, requester, selection, source });
     ogkDialog.close();
     notify(`Brouillon OpenGuildKit créé : ${id}`);
   } catch (error) {
-    reportField('ogk-draft-error', error.message);
+    const unconfirmed = error instanceof TypeError || error instanceof SyntaxError;
+    reportField('ogk-draft-error', unconfirmed
+      ? 'Résultat non confirmé. Réessayez sans modifier le formulaire pour retrouver le même brouillon.'
+      : error.message);
   } finally {
     state.busy = false;
     byId('submit-ogk-draft').disabled = false;
