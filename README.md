@@ -21,6 +21,29 @@ AgentFrontEditor écoute en local et ne nécessite aucune installation de dépen
 3. Vérifiez le fichier affiché dans **Sélection**. Cliquez sur son chemin pour corriger l’association ou choisir un fichier manuellement.
 4. Décrivez le changement et envoyez-le à l’agent. AgentFrontEditor affiche sa réponse et les fichiers modifiés, puis recharge l’aperçu. Vérifiez les changements avec les outils habituels du projet, par exemple `git diff` dans un dépôt Git.
 
+## Créer un brouillon OpenGuildKit (optionnel)
+
+Avec un projet web local déjà initialisé dans OpenGuildKit, indiquez le chemin absolu d’un CLI OpenGuildKit de confiance, installé hors du projet, avant de démarrer FrontEditor. Utilisez une version dont `openguildkit task new --help` propose `--criterion` et `--scope`. Cette option ne recherche pas de CLI dans le projet et n’installe aucune dépendance.
+
+Sous Windows (PowerShell) :
+
+```powershell
+$env:FRONTEDITOR_OPENGUILDKIT_EXECUTABLE = (Get-Command openguildkit.exe -ErrorAction Stop).Source
+npm start
+```
+
+Sous Linux ou macOS :
+
+```sh
+FRONTEDITOR_OPENGUILDKIT_EXECUTABLE="$(command -v openguildkit)" npm start
+```
+
+Sélectionnez un élément ou une zone de l’aperçu, vérifiez le fichier proposé, puis cliquez sur **Créer une tâche OpenGuildKit**. Saisissez l’objectif et un à dix critères d’acceptation, un par ligne. Ajoutez le demandeur si le profil l’exige. Après confirmation, FrontEditor appelle uniquement `openguildkit task new` et affiche l’identifiant du brouillon.
+
+Le brouillon reçoit le sélecteur (ou l’indication de zone), le chemin relatif du fichier proposé lorsqu’il existe et vos critères. Il ne contient pas le HTML, le code associé ni l’adresse de l’aperçu. Le fichier est un périmètre **proposé**, pas approuvé ; les chemins contenant des caractères que le contrat ne sait pas traiter littéralement (p. ex. `app/[slug]/page.tsx`) restent une indication dans le motif du brouillon. Relisez le brouillon dans OpenGuildKit pour examiner son périmètre et poursuivre son flux d’approbation. Aucun agent n’est lancé, aucun fournisseur n’est appelé et aucun fichier source n’est modifié à cette étape.
+
+L’intégration est réservée aux projets web locaux, pas à la démo Atelier ni aux captures Windows. Elle ne modifie ni les droits ni le mode de garde d’OpenGuildKit.
+
 ## Démarrer le projet automatiquement
 
 Dans **Ouvrir un projet**, remplissez **Commande de lancement** et cliquez sur **Vérifier et ouvrir**. La commande est facultative. AgentFrontEditor vérifie le projet dès son ajout, à chaque réouverture depuis les projets récents et lors de la reprise au démarrage.

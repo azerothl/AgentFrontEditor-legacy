@@ -94,6 +94,7 @@
         <section class="selection-section" aria-labelledby="selection-title">
           <div class="selection-heading"><h2 id="selection-title">Sélection</h2><button class="icon-button clear-selection" id="clear-selection" type="button" aria-label="Effacer la sélection" title="Effacer la sélection" hidden><span data-icon="x"></span></button></div>
           <div id="selection-card" class="selection-card"><p class="selection-placeholder">Sélectionnez un élément dans l’aperçu.</p></div>
+          <button class="button button-outline" id="open-ogk-draft" type="button" hidden>Créer une tâche OpenGuildKit</button>
         </section>
         <div class="conversation" id="conversation" role="log" aria-label="Conversation avec l’agent" aria-live="polite">
           <div class="welcome-message">
@@ -117,6 +118,27 @@
       </div>
     </aside>
   </main>
+
+  <dialog id="ogk-draft-dialog" class="dialog ogk-draft-dialog" aria-labelledby="ogk-draft-title">
+    <div class="dialog-heading">
+      <div><h2 id="ogk-draft-title">Créer une tâche OpenGuildKit</h2>
+      <p>Un brouillon local, sans agent ni modification des fichiers source.</p></div>
+    </div>
+    <p id="ogk-draft-context" class="ogk-draft-context"></p>
+    <form id="ogk-draft-form">
+      <label for="ogk-objective">Objectif</label>
+      <input id="ogk-objective" maxlength="500" required>
+      <label for="ogk-criteria">Critères d’acceptation (un par ligne)</label>
+      <textarea id="ogk-criteria" rows="4" maxlength="3010" required></textarea>
+      <label for="ogk-requester">Demandeur (si exigé par le projet)</label>
+      <input id="ogk-requester" maxlength="100">
+      <p class="dialog-error" role="alert" id="ogk-draft-error" hidden></p>
+      <div class="dialog-actions">
+        <button class="button button-quiet" id="cancel-ogk-draft" data-close="ogk-draft-dialog" type="button">Annuler</button>
+        <button class="button button-primary" id="submit-ogk-draft" type="submit">Créer le brouillon</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="project-dialog" class="dialog project-dialog" aria-labelledby="open-project-title">
     <div class="dialog-heading"><div><h2 id="open-project-title">Ouvrir un projet</h2><p id="project-description">Indiquez le dossier source et l’adresse de votre serveur de développement.</p></div><button class="icon-button" data-close="project-dialog" type="button" aria-label="Fermer"><span data-icon="x"></span></button></div>

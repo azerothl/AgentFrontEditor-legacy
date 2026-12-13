@@ -19,6 +19,7 @@ import {
   redactSecrets, SettingsError, verifySettingsRevision,
 } from './lib/settings.mjs';
 import { explicitSource, inside, listFiles, relativePath, resolveSelection } from './lib/source.mjs';
+import { configuredOpenGuildKit, createOpenGuildKitDraft, OpenGuildKitError } from './lib/openguildkit.mjs';
 
 const root = await realpath(fileURLToPath(new URL('.', import.meta.url)));
 const publicRoot = path.join(root, 'public');
@@ -27,6 +28,7 @@ const [codex, claude, settingsStore] = await Promise.all([
   findAgent('codex'), findAgent('claude'), createSettingsStore(),
 ]);
 const cli = { codex, claude };
+const openGuildKit = configuredOpenGuildKit();
 const launcher = createLauncher();
 const host = '127.0.0.1';
 const localHosts = new Set([host, 'localhost', '[::1]']);
@@ -63,6 +65,7 @@ function demoProject() {
 function describeProject() {
   const launch = project.launchId && settingsStore.read().launches.find(({ id }) => id === project.launchId);
   const fields = launch ? { launchCommand: launch.command } : {};
+  if (openGuildKit && !project.demo && project.kind !== 'native') fields.openGuildKitEnabled = true;
   if (project.kind === 'native') {
     const { nativeProcessId, nativeProcessStartTime, ...description } = project;
     return { ...description, ...fields };
@@ -315,6 +318,24 @@ async function api(request, response, url) {
     if (data.source && !source) throw new RequestError(400, 'Le fichier choisi doit être un fichier source du projet.');
     return json(response, 200, { source });
   }
+  if (requestKey === 'POST /api/openguildkit/drafts') {
+    if (request.headers.origin !== `http://${request.headers.host}`) {
+      throw new RequestError(403, 'Créez le brouillon depuis AgentFrontEditor.');
+    }
+    const data = await body(request, 16 * 1024);
+    const currentProject = currentProjectFor(request);
+    if (agentBusy) throw new RequestError(409, 'Attendez la fin de l’action en cours.');
+    agentBusy = true;
+    try {
+      const result = await createOpenGuildKitDraft({
+        executable: openGuildKit, project: currentProject, data, trustedDirectory: root,
+        active: () => !response.destroyed && currentProject === project,
+      });
+      return json(response, 201, result);
+    } finally {
+      agentBusy = false;
+    }
+  }
   if (requestKey === 'POST /api/agent') {
     if (agentBusy) throw new RequestError(409, 'Une modification est déjà en cours.');
     const data = await body(request);
@@ -393,7 +414,7 @@ async function editorRequest(request, response) {
   } catch (error) {
     if (response.headersSent) return response.destroy();
     if (!(error instanceof RequestError || error instanceof DirectoryError || error instanceof SettingsError
-      || error instanceof NativeWindowError || error instanceof LaunchError)) console.error(error);
+      || error instanceof NativeWindowError || error instanceof LaunchError || error instanceof OpenGuildKitError)) console.error(error);
     json(response, error.status ?? 500, { error: error.status ? error.message : 'AgentFrontEditor a rencontré une erreur.' });
   }
 }
