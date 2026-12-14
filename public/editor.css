@@ -227,6 +227,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .dialog input::placeholder { color: var(--faint); }
 .dialog-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 20px; }
 .dialog-error { color: #ffc0c5; margin: 9px 0 0; }
+#open-ogk-draft { margin-top: 9px; white-space: normal; text-align: left; }
+.ogk-draft-context { overflow-wrap: anywhere; color: var(--muted); line-height: 1.45; }
+.ogk-draft-dialog textarea { display: block; width: 100%; padding: 8px 10px; resize: vertical; border: 1px solid #494156; border-radius: 6px; background: #191722; color: var(--text); }
+
 .project-dialog { width: min(475px, calc(100% - 28px)); }
 #show-recent-projects { width: 100%; margin-bottom: 12px; padding-inline: 9px; color: var(--accent); background: #2b263a; }
 #show-recent-projects:hover { background: #382f4d; }

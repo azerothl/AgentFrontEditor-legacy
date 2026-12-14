@@ -28,6 +28,29 @@ AgentFrontEditor écoute en local et ne nécessite aucune installation de dépen
 - **Historique → Réutiliser** et les suggestions ajoutent du texte au brouillon sans écraser la saisie existante. Aucune de ces actions n’envoie la demande.
 - Depuis **Akasha** ou **Akasha OS Preview**, [préparez un brouillon FrontEditor](integrations/README.md). Ouvrez le lien local, vérifiez le texte, choisissez le projet et la cible puis cliquez sur **Insérer sans envoyer**. L’envoi à l’agent reste une action distincte.
 
+## Créer un brouillon OpenGuildKit (optionnel)
+
+Avec un projet web local déjà initialisé dans OpenGuildKit, indiquez le chemin absolu d’un CLI OpenGuildKit de confiance, installé hors du projet, avant de démarrer FrontEditor. Utilisez une version dont `openguildkit task new --help` propose `--criterion`, `--scope` et `--id`. Cette option ne recherche pas de CLI dans le projet et n’installe aucune dépendance.
+
+Sous Windows (PowerShell) :
+
+```powershell
+$env:FRONTEDITOR_OPENGUILDKIT_EXECUTABLE = (Get-Command openguildkit.exe -ErrorAction Stop).Source
+npm start
+```
+
+Sous Linux ou macOS :
+
+```sh
+FRONTEDITOR_OPENGUILDKIT_EXECUTABLE="$(command -v openguildkit)" npm start
+```
+
+Sélectionnez un élément ou une zone de l’aperçu, vérifiez le fichier proposé, puis cliquez sur **Créer une tâche OpenGuildKit**. Saisissez l’objectif et un à dix critères d’acceptation, un par ligne. Ajoutez le demandeur si le profil l’exige. Après confirmation, FrontEditor appelle uniquement `openguildkit task new` et affiche l’identifiant du brouillon. Si la réponse n’arrive pas, réessayez depuis le même dialogue sans changer les champs : le même brouillon est réutilisé. Avant de rouvrir le dialogue, vérifiez la liste des brouillons dans OpenGuildKit.
+
+Le brouillon reçoit le sélecteur (ou l’indication de zone), le chemin relatif du fichier proposé lorsqu’il existe et vos critères. Si le sélecteur dépasse 180 caractères, le dialogue l’indique et le brouillon conserve le fichier proposé sans transmettre ce sélecteur. Il ne contient pas le HTML, le code associé ni l’adresse de l’aperçu. Le fichier est un périmètre **proposé**, pas approuvé ; les chemins contenant des caractères que le contrat ne sait pas traiter littéralement (p. ex. `app/[slug]/page.tsx`) restent une indication dans le motif du brouillon. Relisez le brouillon dans OpenGuildKit pour examiner son périmètre et poursuivre son flux d’approbation. Aucun agent n’est lancé, aucun fournisseur n’est appelé et aucun fichier source n’est modifié à cette étape.
+
+L’intégration est réservée aux projets web locaux, pas à la démo Atelier ni aux captures Windows. Elle ne modifie ni les droits ni le mode de garde d’OpenGuildKit.
+
 ## Démarrer le projet automatiquement
 
 Dans **Ouvrir un projet**, remplissez **Commande de lancement** et cliquez sur **Vérifier et ouvrir**. La commande est facultative. AgentFrontEditor vérifie le projet dès son ajout, à chaque réouverture depuis les projets récents et lors de la reprise au démarrage.

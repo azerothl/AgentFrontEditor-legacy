@@ -18,6 +18,8 @@ const projectDialog = byId('project-dialog');
 const commandField = byId('launch-command');
 const processField = byId('launch-process');
 const sourceDialog = byId('source-dialog');
+const ogkDialog = byId('ogk-draft-dialog');
+let ogkDraft = null;
 const requestInput = byId('request');
 const treeSearch = byId('tree-search');
 let treeCache;
@@ -471,6 +473,9 @@ function renderSuggestions(selection) {
 function updateComposer() {
   byId('insert-draft').disabled = !state.project || state.projectBusy || state.busy;
   byId('send').disabled = !state.project || state.resolving || !state.agentAvailable || !state.selection || !requestInput.value.trim() || state.busy || state.projectBusy || state.capturing;
+  const draftButton = byId('open-ogk-draft');
+  draftButton.hidden = !state.project?.openGuildKitEnabled;
+  draftButton.disabled = !state.selection || state.resolving || state.busy || state.projectBusy;
   byId('refresh').disabled = state.capturing;
   const providerName = state.agentName;
   const activeSkills = state.skillCount ? ' · ' + state.skillCount + (state.skillCount === 1 ? ' skill' : ' skills') : '';
@@ -849,6 +854,64 @@ async function submitRequest(event) {
   }
 }
 
+function openOgkDraft() {
+  const button = byId('open-ogk-draft');
+  if (button.hidden || button.disabled) return;
+  const { selection, source } = state;
+  const draftSelection = selection.type === 'region' ? { kind: 'region' }
+    : (selection.selector?.length ?? 0) > 180 ? { kind: 'element-without-selector' }
+      : { kind: 'element', selector: selection.selector };
+  ogkDraft = {
+    project: state.project.id,
+    attempt: crypto.randomUUID().replaceAll('-', ''),
+    selection: draftSelection,
+    source: source && { path: source.path, line: source.line },
+  };
+  const target = draftSelection.kind === 'region' ? 'Zone de l’aperçu web'
+    : draftSelection.kind === 'element-without-selector' ? 'Élément sélectionné : sélecteur trop long, non transmis'
+      : draftSelection.selector;
+  const file = source ? `Fichier proposé : ${source.path}:${source.line}` : 'Aucun fichier proposé';
+  byId('ogk-draft-context').textContent = `${state.project.name} · ${target} · ${file}`;
+  byId('ogk-draft-form').reset();
+  byId('ogk-objective').value = requestInput.value.trim().split(/\r?\n/, 1)[0].slice(0, 500);
+  reportField('ogk-draft-error', '');
+  ogkDialog.showModal();
+  byId('ogk-objective').focus();
+}
+
+async function submitOgkDraft(event) {
+  event.preventDefault();
+  if (state.busy || !ogkDraft) return;
+  const { project, attempt, selection, source } = ogkDraft;
+  if (state.project?.id !== project) {
+    reportField('ogk-draft-error', 'Le projet actif a changé. Fermez puis rouvrez le brouillon.');
+    return;
+  }
+  const objective = byId('ogk-objective').value.trim();
+  const criteria = byId('ogk-criteria').value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+  const requester = byId('ogk-requester').value.trim() || undefined;
+  state.busy = true;
+  byId('submit-ogk-draft').disabled = true;
+  byId('cancel-ogk-draft').disabled = true;
+  reportField('ogk-draft-error', '');
+  updateComposer();
+  try {
+    const { id } = await api('openguildkit/drafts', { attempt, objective, criteria, requester, selection, source });
+    ogkDialog.close();
+    notify(`Brouillon OpenGuildKit créé : ${id}`);
+  } catch (error) {
+    const unconfirmed = error instanceof TypeError || error instanceof SyntaxError;
+    reportField('ogk-draft-error', unconfirmed
+      ? 'Résultat non confirmé. Réessayez sans modifier le formulaire pour retrouver le même brouillon.'
+      : error.message);
+  } finally {
+    state.busy = false;
+    byId('submit-ogk-draft').disabled = false;
+    byId('cancel-ogk-draft').disabled = false;
+    updateComposer();
+  }
+}
+
 function setTab(id) {
   for (const name of ['agent', 'history']) {
     const active = name === id;
@@ -1004,6 +1067,13 @@ byId('project-form').addEventListener('submit', (event) => {
 byId('source-form').addEventListener('submit', confirmSource);
 document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => byId(button.dataset.close).close()));
 byId('request-form').addEventListener('submit', submitRequest);
+byId('open-ogk-draft').addEventListener('click', openOgkDraft);
+byId('ogk-draft-form').addEventListener('submit', submitOgkDraft);
+ogkDialog.addEventListener('cancel', (event) => {
+  if (byId('submit-ogk-draft').disabled) event.preventDefault();
+});
+ogkDialog.addEventListener('close', () => { ogkDraft = null; });
+
 requestInput.addEventListener('input', () => {
   persistDraft();
   updateComposer();
@@ -1043,7 +1113,7 @@ for (const tab of ['agent', 'history']) {
   });
 }
 window.addEventListener('keydown', (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey || projectDialog.open || sourceDialog.open || byId('settings-dialog').open) return;
+  if (event.ctrlKey || event.metaKey || event.altKey || projectDialog.open || sourceDialog.open || ogkDialog.open || byId('settings-dialog').open) return;
   if (event.target.closest?.('input,textarea,[contenteditable="true"]')) return;
   handleShortcut(event.key.toLowerCase());
 });
