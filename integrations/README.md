@@ -21,14 +21,16 @@ Si le démon était arrêté, lancez-le et utilisez `akasha plugin reload`. Vér
 
 ## Akasha OS Preview : module déclaratif
 
-Utilisez **le shell texte `aos-ui` connecté à la session Preview**. Extrayez le répertoire `fronteditor.aospkg`, pas seulement le binaire. Adaptez ce chemin absolu sans espace à votre installation. Ce sont des commandes du shell texte, pas de PowerShell :
+Conservez tout le répertoire `fronteditor.aospkg` (manifeste, interface et binaire). Il s’agit d’un paquet local, distinct du catalogue signé. Il ne demande aucune capacité. Si votre politique impose le catalogue signé, arrêtez-vous ici : ce paquet ne peut pas être installé dans cette configuration.
+
+**Windows Preview 0.19.0** fournit `aos-ui-egui.exe`, pas le shell texte `aos-ui`. Utilisez un client de session autorisé à appeler `module.install`, avec `source_dir` égal au chemin absolu du répertoire décompressé. Le client doit conserver son identité et ses droits réels. Vérifiez dans `module.list` que `fronteditor` est actif (hors quarantaine), sans capacité accordée, puis ouvrez son panneau avec `module.ui`. Ne collez pas les commandes ci-dessous dans PowerShell ni dans le chat graphique.
+
+**Si votre distribution inclut le shell texte `aos-ui`**, utilisez-le dans la session Preview. Adaptez ce chemin absolu sans espace à votre installation :
 
 ```text
 /install D:\dev\AgentFrontEditor\integrations\akasha-os\fronteditor.aospkg
 /modules
 ```
-
-Le dossier local n’est pas une entrée du catalogue signé. Si votre distribution n’inclut pas ce shell, l’API de l’hôte est `module.install` avec `source_dir` pointant sur le dossier décompressé, depuis une session autorisée. Aucune capacité n’est demandée par le module.
 
 Vérifiez que `fronteditor.prepare` est listé, ouvrez le panneau FrontEditor dans l’interface Preview, saisissez la demande puis choisissez **Préparer le lien**. Copiez le dernier résultat `url`. Un client de `module.invoke` utilise les champs `{"module":"fronteditor","tool":"fronteditor.prepare","args":{"request":"Agrandis ce bouton"}}` avec son propre contexte d’identité et d’autorisation. Un agent doit obtenir `tool.invoke:fronteditor` via l’hôte. L’appel initial de lecture avec `{}` renvoie une table vide ; aucun lien n’est créé sans demande.
 
