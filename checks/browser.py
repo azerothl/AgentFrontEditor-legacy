@@ -30,9 +30,9 @@ def editor(root, port=0):
             server.wait(timeout=10)
 
 
-def link(message=MESSAGE):
+def link(url, message=MESSAGE):
     # Use the packaged guest, not a second implementation of the protocol.
-    return subprocess.check_output(['node', '-e', '''
+    packaged = subprocess.check_output(['node', '-e', '''
 const binary = require('node:fs').readFileSync('integrations/akasha/fronteditor/plugin.wasm');
 const guest = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports;
 const request = Buffer.from(JSON.stringify({tool:'plugin.call', plugin_id:'fronteditor', action:null, args:[process.argv[1]]}));
@@ -41,6 +41,9 @@ new Uint8Array(guest.memory.buffer, offset, request.length).set(request);
 const len = guest.run(request.length);
 console.log(JSON.parse(Buffer.from(guest.memory.buffer, offset, len).toString()).url);
 ''', message], cwd=ROOT, text=True).strip()
+    # Check the shipped destination, but never send a test to an existing editor.
+    assert packaged.startswith('http://127.0.0.1:4173/#fronteditor=v1.')
+    return url + '#' + packaged.split('#', 1)[1]
 
 
 def measure(browser, url):
@@ -92,7 +95,7 @@ def verify(browser, url, screenshots):
         route.continue_()
 
     page.route('**/api/**', guard)
-    incoming = link()
+    incoming = link(url)
     assert incoming.startswith(url + '#fronteditor=v1.')
     page.goto(incoming)
     page.locator('.tree-row[aria-current="true"]').first.wait_for()
@@ -156,7 +159,7 @@ def verify(browser, url, screenshots):
     prompt = 'Augmente le contraste du bouton « Nouveau projet » sans changer sa taille.'
     mobile = browser.new_page(viewport={'width': 1400, 'height': 850})
     mobile.route('**/api/**', guard)
-    mobile.goto(link(prompt))
+    mobile.goto(link(url, prompt))
     mobile.locator('.selection-card button').first.wait_for(timeout=6500)
     mobile.locator('.selection-source:not([disabled])').first.wait_for()
     if screenshots:
@@ -226,7 +229,7 @@ def main():
             if args.baseline:
                 with editor(args.baseline) as url:
                     print('before:', json.dumps(measure(browser, url)))
-            with editor(ROOT, 4173) as url:
+            with editor(ROOT) as url:
                 current = measure(browser, url)
                 print('after:', json.dumps(current))
                 assert all(r['added'] == 0 for r in current['runs'])

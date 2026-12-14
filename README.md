@@ -24,7 +24,7 @@ AgentFrontEditor écoute en local et ne nécessite aucune installation de dépen
 ### Gagner du temps
 
 - Dans **Structure**, filtrez par nom, balise, sélecteur ou identifiant Windows. La recherche ignore les accents. **Entrée** choisit le premier résultat ; **Échap** retire le filtre. L’inspection directe reste disponible sur petit écran.
-- Le texte en cours est conservé dans la session de cet onglet pour le projet et sa cible. Après un rechargement, vérifiez la sélection avant d’envoyer : la cible d’édition n’est pas mémorisée avec le texte. Vider la zone efface ce brouillon. Si le navigateur refuse le stockage, la saisie reste utilisable mais la reprise n’est pas garantie.
+- Le texte en cours est conservé dans la session de cet onglet pour le projet et sa cible. Après un rechargement, vérifiez la sélection avant d’envoyer : la cible d’édition n’est pas mémorisée avec le texte. Vider la zone efface ce brouillon. Si le navigateur refuse le stockage, la saisie reste disponible lors des changements de projet, mais pas après rechargement de la page.
 - **Historique → Réutiliser** et les suggestions ajoutent du texte au brouillon sans écraser la saisie existante. Aucune de ces actions n’envoie la demande.
 - Depuis **Akasha** ou **Akasha OS Preview**, [préparez un brouillon FrontEditor](integrations/README.md). Ouvrez le lien local, vérifiez le texte, choisissez le projet et la cible puis cliquez sur **Insérer sans envoyer**. L’envoi à l’agent reste une action distincte.
 

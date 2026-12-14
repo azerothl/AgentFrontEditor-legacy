@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { appendDraft, decodeDraft, draftKey } from '../public/drafts.js';
+import { appendDraft, createDraftStore, decodeDraft, draftKey } from '../public/drafts.js';
 
 const read = (file) => readFileSync(new URL('../integrations/' + file, import.meta.url));
 const binary = read('akasha/fronteditor/plugin.wasm');
@@ -91,4 +91,35 @@ test('draft identity survives reload without crossing projects, platforms or tar
   assert.equal(appendDraft('avant\n', 'suite', 11), 'avant\nsuite');
   assert.equal(appendDraft('avant', 'suite', 10), null);
   assert.equal(appendDraft('', 'suite', 5), 'suite');
+});
+
+test('project switches retain unsaved edits and clears when session storage refuses writes', () => {
+  const a = { directory: '/a', url: 'http://localhost:3000' };
+  const b = { ...a, directory: '/b' };
+  const values = new Map();
+  let denied = false;
+  const store = createDraftStore(() => {
+    if (denied) throw new Error('Storage disabled');
+    return {
+      getItem: (key) => values.get(key),
+      setItem(key, value) {
+        if (value === 'New') throw new Error('Quota exceeded');
+        values.set(key, value);
+      },
+      removeItem: (key) => values.delete(key),
+    };
+  });
+  store.write(a, 'Old');
+  store.write(a, 'New');
+  assert.equal(store.read(b), '');
+  assert.equal(store.read(a), 'New');
+  denied = true;
+  store.write(b, 'Other project');
+  store.write(a, '');
+  assert.equal(store.read(b), 'Other project');
+  denied = false;
+  assert.equal(store.read(a), '');
+  store.write(b, 'Saved again');
+  assert.equal(values.get(draftKey(b)), 'Saved again');
+  assert.equal(store.read(b), 'Saved again');
 });

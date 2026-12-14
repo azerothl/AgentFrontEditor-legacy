@@ -1,4 +1,4 @@
-import { appendDraft, decodeDraft, draftKey } from './drafts.js';
+import { appendDraft, createDraftStore, decodeDraft } from './drafts.js';
 import { icon, installIcons } from './icons.js';
 import { setupSettings } from './settings.js';
 import { createNativePreview } from './native-preview.js';
@@ -21,6 +21,7 @@ const sourceDialog = byId('source-dialog');
 const ogkDialog = byId('ogk-draft-dialog');
 let ogkDraft = null;
 const requestInput = byId('request');
+const drafts = createDraftStore();
 const treeSearch = byId('tree-search');
 let treeCache;
 const modes = {
@@ -718,24 +719,12 @@ function addMessage(role, content, files = [], providerName = state.agentName) {
 }
 
 function restoreDraft() {
-  requestInput.value = '';
-  try {
-    const saved = sessionStorage.getItem(draftKey(state.project));
-    if (saved && saved.length <= requestInput.maxLength) requestInput.value = saved;
-  } catch {
-    // Storage can be disabled. Editing must still work in memory.
-  }
+  const saved = drafts.read(state.project);
+  requestInput.value = saved.length <= requestInput.maxLength ? saved : '';
 }
 
 function persistDraft() {
-  if (!state.project) return;
-  try {
-    const key = draftKey(state.project);
-    if (requestInput.value) sessionStorage.setItem(key, requestInput.value);
-    else sessionStorage.removeItem(key);
-  } catch {
-    // The visible draft is never replaced on a storage failure.
-  }
+  if (state.project) drafts.write(state.project, requestInput.value);
 }
 
 function insertDraft(text) {

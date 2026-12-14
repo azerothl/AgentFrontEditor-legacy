@@ -27,3 +27,30 @@ export function appendDraft(value, addition, maxLength) {
   const next = value + (value && !value.endsWith('\n') ? '\n' : '') + addition;
   return next.length <= maxLength ? next : null;
 }
+
+// Storage can be full or denied. Retain the latest text in this page when a
+// write fails, including an explicit clear that must mask a stale saved value.
+export function createDraftStore(storage = () => window.sessionStorage) {
+  const fallback = new Map();
+  return {
+    read(project) {
+      const key = draftKey(project);
+      if (fallback.has(key)) return fallback.get(key);
+      try {
+        return storage().getItem(key) ?? '';
+      } catch {
+        return '';
+      }
+    },
+    write(project, text) {
+      const key = draftKey(project);
+      try {
+        if (text) storage().setItem(key, text);
+        else storage().removeItem(key);
+        fallback.delete(key);
+      } catch {
+        fallback.set(key, text);
+      }
+    },
+  };
+}
