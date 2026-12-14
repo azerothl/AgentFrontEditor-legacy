@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { configuredOpenGuildKit } from '../lib/openguildkit.mjs';
+import { configuredOpenGuildKit, createOpenGuildKitDraft } from '../lib/openguildkit.mjs';
 
 const serverFile = new URL('../server.mjs', import.meta.url);
 
@@ -26,7 +27,8 @@ fs.writeFileSync(${JSON.stringify(recorded)}, JSON.stringify(process.argv.slice(
 const id = process.argv.find((arg) => arg.startsWith('--id=')).slice(5);
 const tasks = require('node:path').join(process.argv[3], '.openguildkit', 'tasks');
 fs.mkdirSync(tasks, {recursive:true});
-fs.writeFileSync(require('node:path').join(tasks, id + '.json'), '{}', {flag:'wx'});
+const record = { id, status: 'draft', brief: process.argv.at(-1), intent: { criteria: [{id:'c1', text:'Visible'}] } };
+fs.writeFileSync(require('node:path').join(tasks, id + '.json'), JSON.stringify(record), {flag:'wx'});
 console.log(id);
 `, { mode: 0o700 });
   }
@@ -126,3 +128,29 @@ test('Local draft uses the exact scoped task new argv and ignores code and clien
     assert.ok(args.some((arg) => arg.endsWith('fichier proposé : [slug]/view.tsx')));
 
   });
+
+test('a retry acknowledges only a readable draft with the expected ID, never a partial or advanced task', async (t) => {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'fronteditor-retry-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const folder = path.join(directory, '.openguildkit');
+  await mkdir(path.join(folder, 'tasks'), { recursive: true });
+  await writeFile(path.join(folder, 'project.json'), '{}');
+  const data = { attempt: 'a'.repeat(32), objective: 'Go', criteria: ['Visible'], selection: { kind: 'region' } };
+  const key = JSON.stringify([data.attempt, '--rationale=FrontEditor : Zone de l’aperçu web', '--criterion=Visible', '--', 'Go']);
+  const id = 'fronteditor-' + createHash('sha256').update(key).digest('hex').slice(0, 24);
+  const record = { id, status: 'draft', brief: 'Go', intent: { criteria: [{ id: 'c1', text: 'Visible' }] } };
+  const taskFile = path.join(folder, 'tasks', id + '.json');
+  const retry = () => createOpenGuildKitDraft({
+    executable: path.join(directory, 'missing-cli'), project: { directory, url: 'http://localhost:5173/' },
+    data, trustedDirectory: directory, active: () => true,
+  });
+  for (const invalid of ['{', '{}', JSON.stringify({ ...record, id: 'different' }),
+    JSON.stringify({ ...record, status: 'approved' }), JSON.stringify({ ...record, intent: {} }),
+    JSON.stringify(record) + ' '.repeat(65536)]) {
+    await writeFile(taskFile, invalid);
+    await assert.rejects(retry(), { status: 409 });
+    assert.equal(await readFile(taskFile, 'utf8'), invalid);
+  }
+  await writeFile(taskFile, JSON.stringify(record));
+  assert.deepEqual(await retry(), { id });
+});
