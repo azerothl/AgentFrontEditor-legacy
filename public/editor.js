@@ -18,6 +18,7 @@ const projectDialog = byId('project-dialog');
 const commandField = byId('launch-command');
 const processField = byId('launch-process');
 const sourceDialog = byId('source-dialog');
+const sourceSubmit = byId('source-form').querySelector('[type=submit]');
 const ogkDialog = byId('ogk-draft-dialog');
 let ogkDraft = null;
 const requestInput = byId('request');
@@ -370,20 +371,31 @@ function renderTree() {
   if (focused) rows.find((row) => row.dataset.selector === focused)?.focus({ preventScroll: true });
 }
 
+function sameSourceHints(a, b) {
+  return a.sourceFile === b.sourceFile && a.sourceLine === b.sourceLine;
+}
+
+// A pending preview reload also sets state.resolving, but has no request to
+// reuse. Its resolutionId is already different from the prior document's.
+let activeResolutionId = null;
 async function chooseSelection(selection) {
   if (!selection || (!selection.selector && selection.type !== 'region')) return;
   const old = state.selection;
   const same = old && old.type !== 'region' && old.selector === selection.selector &&
-    old.text === selection.text && old.html === selection.html;
+    old.text === selection.text && old.html === selection.html && sameSourceHints(old, selection);
+  if (!same && sourceDialog.open) sourceDialog.close();
   state.selection = selection;
   state.pendingTarget = null;
-  if (same && state.source && !state.resolving) {
+  // A tree click is echoed by the preview after it scrolls to the target.
+  // Keep the fresh geometry without scanning the project twice.
+  if (same && (state.source || activeResolutionId === state.resolutionId)) {
     renderTree();
     return;
   }
   state.source = null;
   state.resolving = true;
   const requestId = ++state.resolutionId;
+  activeResolutionId = requestId;
   renderSelection();
   renderTree();
   try {
@@ -392,6 +404,7 @@ async function chooseSelection(selection) {
   } catch (error) {
     if (requestId === state.resolutionId) notify(error.message);
   } finally {
+    if (activeResolutionId === requestId) activeResolutionId = null;
     if (requestId === state.resolutionId) {
       state.resolving = false;
       renderSelection();
@@ -669,10 +682,14 @@ async function openSourceDialog() {
   byId('source-line').value = state.source?.line || '';
   const options = byId('project-files');
   options.replaceChildren();
+  const dialogId = ++state.resolutionId;
+  sourceSubmit.disabled = false;
   sourceDialog.showModal();
   try {
     const { files } = await api('files');
-    if (sourceDialog.open) options.replaceChildren(...files.map((file) => new Option(file, file)));
+    if (sourceDialog.open && dialogId === state.resolutionId) {
+      options.replaceChildren(...files.map((file) => new Option(file, file)));
+    }
   } catch {
     // The path can also be entered directly.
   }
@@ -680,22 +697,23 @@ async function openSourceDialog() {
 
 async function confirmSource(event) {
   event.preventDefault();
-  if (!state.selection) return;
-  const submit = event.submitter || byId('source-form').querySelector('[type=submit]');
-  submit.disabled = true;
+  if (!state.selection || !sourceDialog.open || sourceSubmit.disabled) return;
+  const requestId = state.resolutionId;
+  sourceSubmit.disabled = true;
   reportField('source-error', '');
   try {
     const path = byId('source-path').value.trim();
     const line = byId('source-line').valueAsNumber;
     const { source } = await api('resolve', { selection: state.selection, source: { path, line: Number.isFinite(line) ? line : undefined } });
+    if (!sourceDialog.open || requestId !== state.resolutionId) return;
     if (!source) throw new Error('Ce fichier n’a pas pu être associé.');
     state.source = source;
     sourceDialog.close();
     renderSelection();
   } catch (error) {
-    reportField('source-error', error.message);
+    if (sourceDialog.open && requestId === state.resolutionId) reportField('source-error', error.message);
   } finally {
-    submit.disabled = false;
+    if (requestId === state.resolutionId) sourceSubmit.disabled = false;
   }
 }
 
@@ -942,7 +960,10 @@ window.addEventListener('message', (event) => {
   } else if (data.type === 'fronteditor:elements') {
     state.elements = Array.isArray(data.elements) ? data.elements.filter((element) => element.selector) : [];
     byId('tree-page').textContent = data.title || 'Page';
-    renderTree();
+    const target = state.selection?.selector;
+    const updated = target && state.elements.find((element) => element.selector === target);
+    if (updated && !sameSourceHints(state.selection, updated)) chooseSelection(updated);
+    else renderTree();
   } else if (data.type === 'fronteditor:select') {
     if (data.selection) chooseSelection(data.selection);
     else clearSelection();
