@@ -175,6 +175,108 @@ def verify(browser, url, screenshots):
     print('PASS: plugin → review as text → explicit insert; filter, drafts, mobile; zero project launches or agent calls.')
 
 
+def verify_resolution(browser, url):
+    page = browser.new_page(viewport={'width': 1400, 'height': 850})
+    page.set_default_timeout(6500)
+    page.goto(url)
+    source = page.locator('.selection-source:not([disabled])')
+    source.wait_for()
+    # Hold the real response until the preview has echoed the tree click.
+    # This catches a duplicate lookup independently of machine speed.
+    page.evaluate("""() => {
+      const original = window.fetch;
+      window.lookups = 0;
+      const gate = new Promise(resolve => { window.release = resolve; });
+      window.fetch = async (url, opts) => {
+        if (url !== '/api/resolve') return original(url, opts);
+        window.lookups++;
+        const response = await original(url, opts);
+        await gate;
+        return response;
+      };
+      addEventListener('message', event => {
+        if (event.data?.type === 'fronteditor:select' && event.data.selection?.selector === '#nav-team')
+          window.echoed = true;
+      });
+    }""")
+    page.locator('.tree-row[data-selector="#nav-team"]').click()
+    page.wait_for_function('window.echoed')
+    assert page.evaluate('window.lookups') == 1
+    page.evaluate('window.release()')
+    source.wait_for()
+    assert source.text_content().startswith('public/demo/index.html:')
+    # Updating only source annotations must refresh the existing selection,
+    # even with the same selector, visible text and sanitized HTML.
+    button = page.frame_locator('#preview').locator('#nav-team')
+    button.evaluate("""node => {
+      node.dataset.feSource = 'public/demo/atelier.js';
+      node.dataset.feLine = '2';
+    }""")
+    source.filter(has_text='public/demo/atelier.js:2').wait_for()
+    button.evaluate("node => { node.dataset.feLine = '3'; }")
+    source.filter(has_text='public/demo/atelier.js:3').wait_for()
+    assert page.evaluate('window.lookups') == 3
+    # Reload must start a fresh lookup, not reuse an old result or stall.
+    page.locator('#refresh').click()
+    source.filter(has_text='public/demo/index.html:').wait_for()
+    assert page.evaluate('window.lookups') == 4
+    # A is cancelled while waiting on its response. B must submit immediately
+    # and keep its button disabled until B, not A, has completed.
+    page.evaluate("""() => {
+      const original = window.fetch;
+      window.manual = [];
+      window.fetch = async (url, opts) => {
+        const response = await original(url, opts);
+        if (url !== '/api/resolve' || !JSON.parse(opts.body).source) return response;
+        const data = await response.json();
+        await new Promise(resume => manual.push(resume));
+        return {ok: response.ok, json: async () => data};
+      };
+    }""")
+    submit = page.locator('#source-form [type=submit]')
+    for request in [1, 2]:
+        source.click()
+        page.locator('#source-path').fill('public/demo/atelier.js')
+        page.locator('#source-line').fill(str(request))
+        assert submit.is_enabled(), 'new dialog still blocked by the previous submission'
+        submit.click()
+        page.wait_for_function(f'window.manual.length === {request}')
+        if request == 1:
+            page.locator('#source-dialog').get_by_role('button', name='Annuler').click()
+            page.locator('.tree-row[data-selector="#nav-settings"]').click()
+            source.filter(has_text='public/demo/index.html:').wait_for()
+    expected = source.text_content()
+    page.evaluate('window.manual[0]()')
+    assert submit.is_visible() and submit.is_disabled(), 'stale response changed the new dialog'
+    assert source.text_content() == expected
+    page.evaluate('window.manual[1]()')
+    source.filter(has_text='public/demo/atelier.js:2').wait_for()
+    assert not submit.is_visible()
+    # The 120-row cap applies to visible elements. Avoid reading layout for
+    # thousands of elements which cannot enter the tree.
+    button.evaluate("""node => {
+      const root = document.createElement('div');
+      for (let i = 0; i < 250; i++) {
+        const control = document.createElement('button');
+        control.id = 'extra-' + i;
+        control.hidden = i < 3;
+        control.textContent = 'Bouton ' + i;
+        if (i === 240) control.getBoundingClientRect = () => {
+          node.dataset.readPastLimit = 'yes';
+          return new DOMRect();
+        };
+        root.append(control);
+      }
+      document.body.prepend(root);
+    }""")
+    page.locator('.tree-row[data-selector="#extra-122"]').wait_for()
+    assert page.locator('.tree-row[data-selector^="#extra-"]').count() == 120
+    assert button.get_attribute('data-read-past-limit') is None
+
+    page.close()
+    print('PASS: lookup deduplication, source updates, reload, overlapping dialogs and visibility cap.')
+
+
 def verify_history(browser, url):
     # Simulate provider replies only in this test. Never dispatch a real request.
     page = browser.new_page()
@@ -234,6 +336,7 @@ def main():
                 print('after:', json.dumps(current))
                 assert all(r['added'] == 0 for r in current['runs'])
                 verify(browser, url, args.screenshots)
+                verify_resolution(browser, url)
                 verify_history(browser, url)
         finally:
             browser.close()
